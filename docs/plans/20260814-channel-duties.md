@@ -47,15 +47,37 @@ profile page; an identity that holds commitments, keeps memory, and answers for
 them in the channels it belongs to is a participant. That is the difference
 between "agent-first collaboration" as a tagline and as a product.
 
-The substrate is already there and unused. The daemon carries a durable
-`SessionGoal` (`active | blocked | complete | paused`) that Happy renders but
-cannot set. It carries a session `wait { startedAt, dueAt }` that Happy already
-draws as a countdown ring — a real wake-at-a-time primitive. Sessions are durable
-server objects that survive app quit. Rig documents are getting a normalized
-Markdown projection agents can read. `ChannelHeader` has shipped `memberCount`,
-`agentCount`, `onMembersClick`, `topic`, and `menuItems` props that nothing uses.
-`Sidebar` has shipped a row kind `"agent"` that nothing produces. This feature is
-largely the act of connecting things that were each built for it and left dark.
+**The substrate is already built, on both sides, and left dark.** This was
+checked against the rig repository rather than assumed, and the result reshaped
+this plan: duties need far less new machinery than first proposed.
+
+Rig already has, implemented and durable:
+
+- **`wait` / `wait_until`** — durable tools, persisted in `durable_waits`, timers
+  re-armed on restart, a wait that came due while the daemon was down settles
+  immediately and replays its result into the interrupted run.
+- **`schedule_message`** — an agent sends a message at a chosen time to any Agent
+  ID **including its own**, persisted in `scheduled_messages`, delivered by a
+  store-level timer loop, synchronized to clients and cancellable by the person.
+  Subagents are excluded by design. *This is the self-recurrence primitive.*
+  Master plan 10 dictates it; the code implements it.
+- **Agent IDs** — a durable, indexed, unguessable `sessions.agent_id`, with
+  `agent_me` / `agent_info` / `agent_send` for agent-to-agent contact.
+- **Agents that never die** — master plan 7 dictates that any agent, including a
+  finished subagent, accepts a follow-up and resumes with full context. "Forever"
+  is already the stated intent, not something duties introduce.
+- **Goals** as a *feature*: a tool plus a hook that re-prompts at end of turn
+  while the goal is still set. That is the "keep going" mechanism, already built.
+- **Folders, documents, worklets, subagents, workflows** — all shipped.
+
+Happy already has, and does not use: `ChannelHeader`'s `memberCount`,
+`agentCount`, `onMembersClick`, `topic`, and `menuItems`; `Sidebar`'s `"agent"`
+row kind; a countdown ring for a session's `wait`; and no way to set a goal it
+happily renders.
+
+So this feature is mostly the act of naming and connecting things that were each
+built for it. A duty is a durable non-subagent agent, given a charter, bound to
+one channel, ending each cycle by scheduling a message to its own Agent ID.
 
 ## Product constraints
 
@@ -141,9 +163,15 @@ memory. Continuity is the records — never the transcript. This is what makes
 **A cycle is a closed loop.** Wake → read the agent memory, this duty's log, its
 intake from sibling duties, and what is new in this channel since the last cycle →
 do the smallest useful increment → write the log, and hand off anything that
-belongs to a sibling → report if warranted → arm the next wake. The daemon's
-duty record is the backstop: a wake missed because the machine slept or the daemon
-restarted is re-armed on next start rather than trusting an in-flight timer.
+belongs to a sibling → report if warranted → arm the next wake.
+
+Arming the next wake is `schedule_message` addressed to the duty's own Agent ID.
+That primitive already exists, is already durable, and already survives a
+restart, so duties introduce no scheduler of their own. The duty record is the
+*backstop* rather than the clock: rig delivers a scheduled message once and keeps
+it on the sender when delivery fails, which is right for a message and fatal for
+a commitment. A duty whose self-message went undelivered has silently ceased to
+exist, and only a record that knows a cycle was owed can notice and re-arm it.
 
 **Duties of one agent coordinate.** An agent holding eight duties is not eight
 independent cron jobs sharing a name. They are the agent's foci: separate so each
@@ -203,25 +231,43 @@ feature is a channel nobody can read.
 
 ## How we get there
 
-### Phase 0 — Rig: agents and duties (rig repository)
+### Phase 0 — Rig: the duty record (rig repository)
 
-Durable agent records and duty records; create/update/retire/pause/resume API;
-`agents_changed` / `duties_changed` global events plus per-duty deltas on the
-connect stream; a scheduler that arms, fires, re-arms across daemon restarts and
-enforces per-agent concurrency and fairness; handoff intake, bounded early wake,
-and joint-cycle execution; agent tools for a duty's session to read its charter,
-its agent's memory and its intake, write both documents, hand off to a sibling,
-report, and arm its own next wake.
+**This phase needs a rig master plan, and only the user writes those.** What
+follows is what the happy-desktop side depends on, not a plan for rig.
 
-Duties resemble the daemon's existing subagents in role and differ in lifetime: a
-subagent is an ephemeral child of one run, a duty is durable and independently
-scheduled. Phase 0 should reuse the subagent execution machinery where it fits and
-must not model a duty as one. Nothing in Happy is built until this answers.
+Scheduling is *not* part of it. Master plan 10 already dictates `wait`,
+`wait_until`, and `schedule_message` to any Agent ID including one's own, and the
+daemon already implements them durably. Duties must build on that primitive and
+must not introduce a second scheduler. What is genuinely missing is smaller:
 
-*Done when:* an agent with three duties on different cadences survives a daemon
-restart, fires each on time without exceeding its concurrency, delivers a handoff
-between two of them, runs a joint cycle billed to both, and exposes every status
-transition on the stream.
+- **A duty record.** Charter, channel binding, cadence, reporting contract,
+  envelope, budget, status, health, provenance, log document, and the Agent ID
+  that serves it. Durable, in the daemon's existing libSQL store.
+- **Delivery that a commitment can rely on.** A scheduled message is delivered
+  once and kept on the sender if it fails; a duty needs the missed cycle noticed
+  and re-armed. This is the one piece of new scheduling-adjacent behavior, and it
+  exists because a message and a commitment have different failure semantics.
+- **Per-agent concurrency and fairness** across the duties one agent holds.
+- **Handoff intake, bounded early wake, and joint cycles.**
+- **Reporting, budget, and watchdog enforcement** — the parts that keep an
+  unattended duty from running away.
+- **Agent tools** to read the charter, the agent memory and the intake, write both
+  documents, hand off to a sibling, and report.
+- **`rig-connect` exposure** so duties are entities the client follows, in the
+  shape worklets already use.
+
+Two existing shapes are close and are not it. A **subagent** matches the role but
+not the lifetime: it is an ephemeral child of one run, while a duty is durable and
+independently scheduled. A **worklet** matches the lifetime and the sleep model
+but not the substance: it is TypeScript compute, and a duty is an agent doing
+judgment work. Reuse machinery from both; model a duty as neither.
+
+*Done when:* an agent holding three duties on different cadences survives a daemon
+restart, wakes each on time through the existing scheduling primitive without
+exceeding its concurrency, re-arms a cycle whose self-message failed to deliver,
+passes a handoff between two of them, runs a joint cycle billed to both, and
+exposes every status transition on the stream.
 
 ### Phase 1 — Happy state: `rigAgentsStore`
 
@@ -357,33 +403,58 @@ duty going wrong stops on its own before the person notices.
 
 ## Known obstacles, stated plainly
 
-1. **Phase 0 is in another repository.** Nothing in Happy can be built first. The
-   only Happy-side work that can start before rig lands is the `happy-desktop-ui`
-   component set against blueprint fixtures.
-2. **There is no agent entity today.** This feature introduces one, and it will
-   want to absorb things currently expressed as session attributes and as
-   `ConversationAuthor.kind`. Keeping that boundary clean — the agent is an
-   identity, the session is a desk — is the main design risk in Phase 1.
-3. **Tool approvals are display-only in Happy.** `permission_review` renders; there
+1. **Phase 0 is in another repository, and needs a dictated master plan.** Rig
+   forbids design documents outside `master-plans/`, and master plans are written
+   by the user. The Happy-side work that can proceed meanwhile is the
+   `happy-desktop-ui` component set against blueprint fixtures — which is done.
+
+2. **"One agent, many duties" has no home in the daemon today.** This is the
+   largest open question in the whole plan. Rig's Agent ID is durable and
+   indexed, but it lives on the session row: one agent ID per session, minted
+   with it. An agent that outlives and spans several duty sessions is not
+   representable. Two ways out, and they are very different sizes:
+
+   - *Duty-as-agent.* Each duty is its own agent with its own ID; "the agent" is a
+     grouping over them, with the shared standing memory as a document they all
+     read. Cheap, ships on what exists, and makes agent identity a presentation
+     concern — which weakens exactly the participant idea the feature is for.
+   - *Real agent records.* `happy-agent-base` already designs this: an
+     `AgentSystem` with created/resolved/deleted agents, per-agent isolated
+     persistence, `AgentKV`, and features that hook the loop. It is implemented as
+     a library, has **no concrete storage adapter**, and is **not wired into the
+     daemon**. Adopting it is the honest answer and a far bigger commitment than
+     duties.
+
+   This needs deciding before Phase 1 designs `rigAgentsStore`, because the store
+   shape follows the answer.
+
+3. **Scheduled delivery is once-only, and a commitment cannot live on that.** If
+   the target agent is not resolvable at delivery time the message is marked
+   undelivered permanently — there is no retry. For a chat message that is
+   reasonable. For a duty it means the duty silently stops and nothing says so.
+   Related: `assertCanScheduleMessage` is currently a no-op stub, so nothing
+   constrains who may schedule into whom, and there is no model-facing cancel —
+   cancellation is client-only.
+4. **Tool approvals are display-only in Happy.** `permission_review` renders; there
    is no allow/deny call in the client. Until either the client implements one or a
    duty's envelope pre-authorizes its work, every duty depends on `permissionMode`
    and `SECURITY.md` to avoid stalling on its first tool call. Phase 4's `blocked`
    state is the honest containment of this, not a fix.
-4. **No OS notification surface at all** — dock badge plus a two-note chime. A
+5. **No OS notification surface at all** — dock badge plus a two-note chime. A
    forever task that cannot reach a person when it is stuck is a worse product than
    no forever task, so the notification work is not optional polish.
-5. **Context growth is the real enemy of "forever".** Two documents are the answer,
+6. **Context growth is the real enemy of "forever".** Two documents are the answer,
    and they only work if every cycle writes them. A duty treating its transcript as
    memory dies at the context window; the Phase 0 tools must make writing the log
    the natural way to end a cycle.
-6. **Channel noise is the second enemy.** An agent with eight duties can drown the
+7. **Channel noise is the second enemy.** An agent with eight duties can drown the
    places it belongs to. The reporting contract and the noise watchdog are part of
    the feature, not a later concern.
-7. **Crossing duties is where the runaway costs live.** Handoffs and joint cycles
+8. **Crossing duties is where the runaway costs live.** Handoffs and joint cycles
    are the feature's best property and its sharpest edge: two duties that wake each
    other are a perpetual motion machine with a billing address. The caps, the
    cadence floor on early wakes, and the no-progress rule for handoff-only cycles
    are load-bearing, and Phase 0 must be able to show a bounded loop under test.
-8. **Cost.** A duty on a five-minute cadence is a standing subscription to the
+9. **Cost.** A duty on a five-minute cadence is a standing subscription to the
    model provider, and an agent multiplies that by its roster. Budgets, visible
    per-agent spend, and a cadence floor ship with it.
