@@ -160,9 +160,14 @@ difference between a message and a commitment. Each was verified in the daemon:
 - **Undelivered must not be terminal.** The scanner reads only `pending` and
   pruning ignores `undelivered`, so a failed delivery is never reconsidered and
   the row sits dead forever. A duty needs the missed cycle noticed and re-armed.
-- **A dead sender must not stall the clock.** If a sender session row is gone, the
-  delivery loop throws before re-arming its timer, stalling every later scheduled
-  message on the machine. That is a live bug affecting more than duties.
+- **Harden the delivery loop.** It has no `try`/`finally`, so any unexpected error
+  leaves the scheduling timer disarmed until something unrelated re-arms it, and
+  non-database errors are swallowed without a trace. Note this is *hardening*: an
+  earlier draft called it a live stall via a missing sender, and that was checked
+  and is wrong — nothing deletes a session row, and `scheduled_messages` cascades
+  from `sessions`, so that path is unreachable. No reproducible trigger was found,
+  so per rig's own rule this waits for a failing test rather than a speculative
+  patch.
 
 Joint cycles are **not** in this step — see the plan; handoffs and ambient memory
 cover convergence, and nothing yet proves a case needing more.

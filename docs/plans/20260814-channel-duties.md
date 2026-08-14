@@ -504,12 +504,25 @@ duty going wrong stops on its own before the person notices.
      rehydrates exists and is used by the plugin HTTP API; the agent-addressing
      path needs to use it too.
 
-4. **Failed delivery is terminal, and can stall the whole timer.** An undelivered
-   scheduled message is never reconsidered — the scanner only reads `pending`, and
-   pruning ignores `undelivered`, so the row sits dead forever. Worse, if a sender
-   session row has gone the delivery loop throws *before* re-arming its timer, so
-   every later scheduled message stalls. A commitment cannot be built on that
-   without the re-arm backstop.
+4. **Failed delivery is terminal.** An undelivered scheduled message is never
+   reconsidered — the scanner only reads `pending`, and pruning ignores
+   `undelivered`, so the row sits dead forever. A commitment cannot be built on
+   that without the re-arm backstop. This one is real and reachable: any delivery
+   to an agent that is not currently in memory produces it.
+
+   An earlier draft of this plan also claimed the delivery loop could stall the
+   machine's whole scheduling clock, because it throws on a missing sender
+   *before* re-arming its timer. **That was checked and is wrong**: no code path
+   anywhere deletes a session row, and `scheduled_messages` cascades from
+   `sessions` with foreign keys enabled, so a message whose sender is gone cannot
+   exist. The throw is unreachable defensive code.
+
+   What survives the correction is narrower and worth knowing for Step 5: the loop
+   has no `try`/`finally`, so *any* unexpected error leaves the timer disarmed
+   until something unrelated re-arms it, and `rethrowDatabaseFailure` silently
+   swallows anything that is not a database failure — so it would fail with no
+   trace. No reproducible trigger was found, so it is a hardening opportunity
+   rather than a bug, and rig's own rule is that a fix starts with a failing test.
 
    Related: `assertCanScheduleMessage` is a no-op stub, so nothing constrains who
    may schedule into whom, and there is no model-facing cancel — cancellation is
