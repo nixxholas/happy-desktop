@@ -79,6 +79,44 @@ So this feature is mostly the act of naming and connecting things that were each
 built for it. A duty is a durable non-subagent agent, given a charter, bound to
 one channel, ending each cycle by scheduling a message to its own Agent ID.
 
+## Why here and not in `slopus/happy`
+
+The other Happy client was evaluated as a base for this feature and is the wrong
+one, for three reasons that are all structural rather than matters of taste.
+
+**It has no channels.** Duties are defined by the channel they report into. In
+`slopus/happy` there is no group, channel, room, or any multi-participant
+construct at all: everything is scoped to one account, the only cross-user edge
+is a friend relationship, and the per-user feed carries three body variants. Its
+own roadmap already records the grouping concept as missing. There is nothing for
+a duty to report into, so the feature would begin by inventing the container this
+repository already has.
+
+**It cannot see the substrate duties run on.** happy-desktop depends on
+`@slopus/rig` and `rig-connect` directly — it ships the daemon. `slopus/happy`
+has no rig dependency whatsoever; it reaches rig as one more machine over its
+relay through a single `spawn-happy-session` RPC. Scheduled messages, durable
+waits, goals, subagents, and documents — everything a duty is assembled from —
+are simply not addressable from there.
+
+**Its server is deliberately blind and has no worker.** Session metadata, agent
+state, and artifacts are all client-encrypted; the relay cannot read a duty
+definition even if one were stored. And nothing on that server runs when no
+client is connected: no cron, no queue, no worker tier. Duties would need a
+scheduler invented *and* the encryption envelope broken, to reach a place rig
+already occupies with a working durable one.
+
+The one thing it genuinely has and this repository does not is **push
+notifications** — a production-hardened Expo send path with token lifecycle and
+presence suppression. That is a notification transport, not an architecture, and
+it is the smallest of this plan's gaps to close elsewhere: this app is Electron
+43, which ships an OS `Notification` API that nothing here has used yet.
+
+The two clients are complements, not candidates. If duty alerts should one day
+reach a phone, that is a later question about a shared transport between a
+local-first app and a relay-based one — not a reason to build the feature where
+its central noun does not exist.
+
 ## Product constraints
 
 - **Rig owns identity, durability, and execution; Happy renders and expresses
@@ -442,7 +480,9 @@ duty going wrong stops on its own before the person notices.
    state is the honest containment of this, not a fix.
 5. **No OS notification surface at all** — dock badge plus a two-note chime. A
    forever task that cannot reach a person when it is stuck is a worse product than
-   no forever task, so the notification work is not optional polish.
+   no forever task, so the notification work is not optional polish. It is,
+   however, unimplemented rather than hard: this is Electron 43 and nothing in the
+   app has used its `Notification` API yet.
 6. **Context growth is the real enemy of "forever".** Two documents are the answer,
    and they only work if every cycle writes them. A duty treating its transcript as
    memory dies at the context window; the Phase 0 tools must make writing the log
