@@ -16,9 +16,9 @@ mutation. This app uses **none** of them. So the first four steps are ordinary
 client work against shipped APIs, and they add up to a usable recurring agent
 before a single durable duty record exists.
 
-The two hard problems — an agent identity that spans duties, and a commitment
-that survives a failed delivery — are quarantined behind an explicit gate in the
-middle, so they block Part B and nothing else.
+The hard problems were an agent identity spanning duties — now decided — and a
+commitment that survives a failed delivery. Both sit behind an explicit gate in
+the middle, so they block Part B and nothing else.
 
 ---
 
@@ -97,8 +97,13 @@ and a notification from Step 3 when it needs you.
   since the instruction belongs to every turn rather than to one message. Show the
   armed next wake in the session header.
 - **Honesty.** Call it a recurring session, not a duty. It has no channel binding,
-  no envelope, no budget, and no backstop: if its self-message fails to deliver,
-  it stops and nothing says so. Those are exactly what Part B adds.
+  no envelope, no budget, and no backstop. Those are exactly what Part B adds.
+
+**Self-recurrence is sound on today's daemon**, which is why this step works at
+all: the delivery loop loads the *sender* before delivering, so a duty scheduling
+its own next wake has its target loaded by construction, even after a restart.
+That guarantee is specific to self-addressing — it is exactly what does *not* hold
+for a sibling, and why Step 5 has to fix address lookup before handoffs exist.
 
 *Ships:* a genuinely useful forever-agent, with **zero new durable state**.
 *Done when:* a person makes a session recurring, quits Happy, and it wakes on
@@ -110,13 +115,21 @@ schedule, reports, and re-arms — and the next wake is visible and cancellable.
 
 Part B does not start until both are answered.
 
-**Gate 1 · The identity fork.** Rig's Agent ID lives on the session row: one per
-session, minted with it. An agent spanning several duty sessions is not
-representable. Either duties are each their own agent and "the agent" is a
-grouping with a shared memory document, or `happy-agent-base` gets adopted — it
-designs real agent records but has no concrete storage adapter and is not wired
-into the daemon. The `rigAgentsStore` shape follows this answer, so it cannot be
-designed first.
+**Gate 1 · The identity fork — CLOSED.** The Agent is a durable Rig-owned
+*participant* record that owns duties, and each duty runs as its own agent session
+carrying its own `agent_id` as its address. Rig's `agent_id` is a mailbox, not an
+identity; a participant holds several the way a person has several phone numbers.
+
+Adopting `happy-agent-base` was the alternative — it designs real runtime agent
+records and master plan 20 says it exists to replace the current agent core, so it
+is where rig is going. But it has no storage adapter, is not wired into the
+daemon, and master plan 21 forbids feature work from changing it. Gating duties on
+that migration means duties never ship, and the participant record loses nothing
+by not being a runtime construct: it still holds the name, role, standing memory,
+concurrency, and envelope defaults. When `happy-agent-base` lands, the participant
+either collapses onto real runtime agents or keeps being the grouping above them.
+
+`rigAgentsStore` can now be designed. Step 6 is unblocked.
 
 **Gate 2 · A rig master plan.** Rig forbids design documents outside
 `master-plans/`, and those are dictated by the user. Step 5 cannot begin as an
@@ -128,18 +141,35 @@ inferred design.
 
 ### Step 5 · rig: the duty record and the re-arm backstop
 
-Not a scheduler — master plan 10's `schedule_message` stays the clock. The new
-parts are the record (charter, channel binding, cadence, reporting contract,
-envelope, budget, status, health, provenance, log document, serving Agent ID) and
-the behavior a commitment needs that a message does not: **a missed cycle is
-noticed and re-armed.** Plus per-agent concurrency and fairness, handoff intake,
-joint cycles, budget and watchdog enforcement, the agent tools, and `rig-connect`
+Not a scheduler — master plan 10's `schedule_message` stays the clock. Two
+records (the participant, and the duty with its address, charter, channel
+binding, cadence, reporting contract, envelope, budget, status, health,
+provenance, and log document), plus per-agent concurrency and fairness, handoff
+intake, budget and watchdog enforcement, the agent tools, and `rig-connect`
 exposure in the shape worklets already use.
+
+Three fixes to existing delivery behavior belong here, because they are the
+difference between a message and a commitment. Each was verified in the daemon:
+
+- **Rehydrate on address lookup.** `agent_send` and scheduled delivery resolve a
+  target by scanning a `WeakRef` cache of loaded sessions, with no rehydration, so
+  a sleeping sibling is unreachable and reports "No available agent has that agent
+  ID." A DB-backed `findByAgentId` that loads on demand already exists and is used
+  by the plugin HTTP API; the agent-addressing path should use it too. Without
+  this, handoffs only work by luck.
+- **Undelivered must not be terminal.** The scanner reads only `pending` and
+  pruning ignores `undelivered`, so a failed delivery is never reconsidered and
+  the row sits dead forever. A duty needs the missed cycle noticed and re-armed.
+- **A dead sender must not stall the clock.** If a sender session row is gone, the
+  delivery loop throws before re-arming its timer, stalling every later scheduled
+  message on the machine. That is a live bug affecting more than duties.
+
+Joint cycles are **not** in this step — see the plan; handoffs and ambient memory
+cover convergence, and nothing yet proves a case needing more.
 
 *Done when:* three duties on different cadences survive a restart, wake through
 the existing primitive within their agent's concurrency, re-arm a cycle whose
-self-message failed to deliver, pass a handoff, and run a joint cycle billed to
-both.
+self-message failed to deliver, and pass a handoff to a sibling that was asleep.
 
 ### Step 6 · happy-desktop-state: `rigAgentsStore`
 
@@ -197,8 +227,8 @@ a duty going wrong stops itself before the person notices.
 | 2 Goals editable | state, ui, app | — | small |
 | 3 Notifications | electron, state, ui | — | medium |
 | 4 Recurring agent | app, ui | 1, 2, 3 | small |
-| 5 rig duty record | rig repo | Gates 1 + 2 | large |
-| 6 `rigAgentsStore` | state | 5, Gate 1 | medium |
+| 5 rig duty record | rig repo | Gate 2 | large |
+| 6 `rigAgentsStore` | state | 5 | medium |
 | 7 Wire components | app | 6 | medium |
 | 8 Creation flow | state, ui, app | 6, 7 | medium |
 | 9 Unattended safety | rig, electron, state, ui | 5, 3 | large |
