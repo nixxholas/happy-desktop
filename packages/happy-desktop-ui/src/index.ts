@@ -80,6 +80,37 @@ export {
 } from "./BuildIdentityPill";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { ChannelHeader, type ChannelHeaderProps, type ChannelMember } from "./ChannelHeader";
+export { ChannelMembers, type ChannelMembersProps, type ChannelMemberView } from "./ChannelMembers";
+export {
+    DUTY_STATUS_LABELS,
+    dutyCadenceLabel,
+    dutyCountLabel,
+    dutySinceLabel,
+    type DutyAgentView,
+    type DutyCadence,
+    type DutyChannelView,
+    type DutyHandoffView,
+    type DutyStatus,
+    type DutyView,
+    type DutyWake,
+} from "./duty";
+export { DutyBadge, type DutyBadgeProps, type DutyBadgeSize } from "./DutyBadge";
+export {
+    DutyCard,
+    type DutyBudgetView,
+    type DutyCardProps,
+    type DutyDetailView,
+    type DutyEnvelopeView,
+    type DutyHealthView,
+    type DutyProvenanceView,
+    type DutyReportingView,
+} from "./DutyCard";
+export {
+    AgentPage,
+    type AgentChannelDutiesView,
+    type AgentPageProps,
+    type AgentProfileView,
+} from "./pages/agent/AgentPage";
 export {
     SlotEntries,
     type SlotActionIntent,

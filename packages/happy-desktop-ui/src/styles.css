@@ -14,6 +14,10 @@
 @import "./styles/sidebar-spaces.css";
 @import "./styles/app-shell.css";
 @import "./styles/channel-header.css";
+@import "./styles/duty-badge.css";
+@import "./styles/channel-members.css";
+@import "./styles/duty-card.css";
+@import "./styles/agent-page.css";
 @import "./styles/message.css";
 @import "./styles/agent-run-card.css";
 @import "./styles/approval-card.css";

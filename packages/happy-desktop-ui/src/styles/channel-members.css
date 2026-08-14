@@ -1,0 +1,187 @@
+/*
+ * Who is on duty in one channel. Agents are the outer rhythm and their duties
+ * the inner one, separated by spacing on a single surface rather than by a card
+ * per agent — the roster is a reading, and stripes around every row would make
+ * a short list look like a table.
+ */
+
+.happy2-channel-members {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    box-sizing: border-box;
+    color: var(--text);
+    font-family: var(--happy2-font-ui);
+    font-synthesis: none;
+}
+
+.happy2-channel-members__heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 20px;
+    margin: 0;
+    padding: 0 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 16px;
+}
+
+.happy2-channel-members__heading-label {
+    flex: 0 0 auto;
+}
+
+.happy2-channel-members__heading-count {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--happy2-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.happy2-channel-members__unavailable {
+    margin: 0;
+    padding: 0 8px;
+    color: var(--warning);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.happy2-channel-members__list,
+.happy2-channel-members__duties {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    list-style: none;
+}
+
+.happy2-channel-members__list {
+    gap: 16px;
+}
+
+.happy2-channel-members__member {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.happy2-channel-members__identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 8px;
+}
+
+.happy2-channel-members__name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-family: var(--happy2-font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.happy2-channel-members__name--button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+}
+
+.happy2-channel-members__name--button:hover {
+    color: var(--text-link);
+}
+
+.happy2-channel-members__member-count {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    font-family: var(--happy2-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums lining-nums;
+    line-height: 16px;
+}
+
+.happy2-channel-members__duty {
+    display: flex;
+    min-width: 0;
+}
+
+/* The whole row is the target, so a duty is opened by pointing at what it says
+   rather than at a separate control that would repeat the charter. */
+.happy2-channel-members__duty-button {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--happy2-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.happy2-channel-members__duty-button:not(:disabled) {
+    cursor: pointer;
+}
+
+.happy2-channel-members__duty-button:not(:disabled):hover {
+    background: var(--surface-selected);
+}
+
+/* A roster with no navigation is still readable; only the affordance goes. */
+.happy2-channel-members__duty-button:disabled {
+    opacity: 1;
+}
+
+.happy2-channel-members__duty-button > .happy2-duty-badge {
+    max-width: 100%;
+}
+
+.happy2-channel-members__duty-meta {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    padding-left: 14px;
+    color: var(--text-secondary);
+    font-family: var(--happy2-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums lining-nums;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.happy2-channel-members__duty-blocked {
+    min-width: 0;
+    max-width: 100%;
+    padding-left: 14px;
+    color: var(--status-error);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}

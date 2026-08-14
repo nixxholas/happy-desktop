@@ -1,0 +1,209 @@
+/*
+ * One duty in full. Sections are separated by spacing and one heading each, on
+ * a single card surface: the envelope, budget, and health are the reasons this
+ * card exists, so they read as part of the duty rather than as three nested
+ * panels bolted beneath it.
+ */
+
+.happy2-duty-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    padding: 16px;
+    box-sizing: border-box;
+    border: 1px solid var(--divider);
+    border-radius: var(--happy2-radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--happy2-font-ui);
+    font-synthesis: none;
+}
+
+.happy2-duty-card__header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* The charter is the brightest thing on the card: it is the commitment. */
+.happy2-duty-card__charter {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+
+.happy2-duty-card__attribution {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.happy2-duty-card__agent {
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+}
+
+.happy2-duty-card__agent--button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.happy2-duty-card__agent--button:hover {
+    color: var(--text-link);
+}
+
+.happy2-duty-card__reports-to {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+}
+
+.happy2-duty-card__blocked {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--happy2-radius-sm);
+    background: var(--surface-high);
+    color: var(--status-error);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.happy2-duty-card__section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.happy2-duty-card__section-heading {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 16px;
+}
+
+/* A fixed label lane gives every field in every section one reading edge. */
+.happy2-duty-card__field {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+}
+
+.happy2-duty-card__field-label {
+    flex: 0 0 96px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.happy2-duty-card__field-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.happy2-duty-card__handoffs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.happy2-duty-card__handoff {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.happy2-duty-card__handoff-lane {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: var(--text-secondary);
+}
+
+.happy2-duty-card__handoff[data-direction="in"] .happy2-duty-card__handoff-lane {
+    color: var(--text-link);
+}
+
+.happy2-duty-card__handoff-sibling {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.happy2-duty-card__handoff-sibling--button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.happy2-duty-card__handoff-sibling--button:hover {
+    text-decoration: underline;
+}
+
+.happy2-duty-card__handoff-note {
+    padding-left: 17px;
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.happy2-duty-card__handoff-meta {
+    padding-left: 17px;
+    color: var(--text-secondary);
+    font-family: var(--happy2-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums lining-nums;
+    line-height: 16px;
+}
+
+.happy2-duty-card__controls {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.happy2-duty-card__unavailable {
+    margin: 0;
+    color: var(--warning);
+    font-size: 12px;
+    line-height: 18px;
+}

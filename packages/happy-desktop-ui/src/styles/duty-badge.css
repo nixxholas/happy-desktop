@@ -1,0 +1,107 @@
+/*
+ * Duty state as one typographic run: a coloured dot, the state word, an
+ * optional charter, and the countdown to the next cycle. The dot carries the
+ * state so a short word does not need to become another bordered pill, matching
+ * the status lane the session activity monitor already uses.
+ */
+
+.happy2-duty-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-family: var(--happy2-font-ui);
+    font-synthesis: none;
+    white-space: nowrap;
+}
+
+.happy2-duty-badge__state {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.happy2-duty-badge[data-size="small"] .happy2-duty-badge__state {
+    height: 16px;
+    font-size: 10px;
+    line-height: 14px;
+}
+
+.happy2-duty-badge__dot {
+    display: block;
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--happy2-radius-pill);
+    background: currentColor;
+}
+
+/* Colour is the state; every other lane in the row stays neutral. */
+.happy2-duty-badge[data-status="working"] .happy2-duty-badge__state {
+    color: var(--status-connecting);
+}
+
+.happy2-duty-badge[data-status="active"] .happy2-duty-badge__state {
+    color: var(--success);
+}
+
+.happy2-duty-badge[data-status="sleeping"] .happy2-duty-badge__state {
+    color: var(--status-default);
+}
+
+.happy2-duty-badge[data-status="blocked"] .happy2-duty-badge__state {
+    color: var(--status-error);
+}
+
+.happy2-duty-badge[data-status="paused"] .happy2-duty-badge__state {
+    color: var(--warning);
+}
+
+.happy2-duty-badge[data-status="retired"] .happy2-duty-badge__state {
+    color: var(--status-disconnected);
+}
+
+/* The charter is the bright part of the row; the state and the clock are not. */
+.happy2-duty-badge__label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    text-overflow: ellipsis;
+}
+
+.happy2-duty-badge[data-size="small"] .happy2-duty-badge__label {
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.happy2-duty-badge__wake {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-secondary);
+}
+
+/* Tabular lining figures so a ticking countdown keeps one advance. */
+.happy2-duty-badge__countdown {
+    font-family: var(--happy2-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.happy2-duty-badge[data-size="small"] .happy2-duty-badge__countdown {
+    font-size: 10px;
+    line-height: 14px;
+}
