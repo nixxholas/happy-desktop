@@ -67,11 +67,32 @@ export type ComposerModelUsageWindow = {
 export type ComposerModelAccountLimit =
     | { state: "blocked"; resets?: string }
     | { state: "unconfirmed"; reset: string };
+/**
+ * One separately metered model pool within an account, such as Antigravity's
+ * Gemini Models vs Claude and GPT models allowances.
+ */
+export type ComposerModelUsageGroup = {
+    /** Stable bucket slug, such as "gemini_models" or "claude_and_gpt_models". */
+    id: string;
+    /** Bucket heading, such as "Gemini Models" or "Claude and GPT models". */
+    label: string;
+    /** The bucket's weekly window, when reported. */
+    week?: ComposerModelUsageWindow;
+    /** The bucket's short session window, such as five hours, when reported. */
+    session?: ComposerModelUsageWindow;
+    /** Whether this bucket itself has spent its limit. */
+    limit?: ComposerModelAccountLimit;
+};
 export type ComposerModelAccountUsage = {
     /** The weekly window, the one each account's row shows. Absent when the service has not reported it. */
     week?: ComposerModelUsageWindow;
     /** The short session window, such as five hours, shown beneath the week. */
     session?: ComposerModelUsageWindow;
+    /**
+     * Distinct model-pool buckets when one subscription meters multiple model
+     * families separately (present when more than one bucket has windows).
+     */
+    groups?: readonly ComposerModelUsageGroup[];
     /** When the account was last read successfully, in milliseconds. */
     updatedAt?: number;
     /** The account is being read now. */
@@ -516,30 +537,64 @@ type UsageWindowKind = "week" | "session";
 
 const USAGE_WINDOW_NAMES: Record<UsageWindowKind, string> = { week: "Weekly", session: "Session" };
 
+const USAGE_GROUP_GENERIC_TOKENS = new Set(["models", "model", "and", "or", "other", "all", "the"]);
+
 /**
- * The one window an account warns about, on the closed pill and on its
- * service's header alike: the week when it is low, otherwise the session, and
- * none while both have room. A window holding a spent account back is critical
- * whatever its number says.
+ * Matches a model identifier (such as `antigravity/gemini-4-carbon`,
+ * `claude-sonnet-4-5`, or `gpt-5`) to the quota bucket that meters it when an
+ * account reports multiple model-family groups. Returns `undefined` when no
+ * group clearly names the model's family.
  */
-function usageWarning(usage: ComposerModelAccountUsage | undefined) {
+export function composerModelUsageGroupForModel(
+    groups: readonly ComposerModelUsageGroup[] | undefined,
+    modelId: string | undefined,
+): ComposerModelUsageGroup | undefined {
+    if (groups === undefined || groups.length <= 1 || modelId === undefined) return undefined;
+    const bare = (modelId.split("/").at(-1) ?? modelId).toLowerCase();
+    const modelTokens = new Set(bare.split(/[^a-z0-9]+/).filter(Boolean));
+    // OpenAI o-series reasoning models (`o1`, `o3`, `o4-mini`, …) share the GPT pool.
+    if (/^o[134](?:$|[-_])/.test(bare)) modelTokens.add("gpt");
+    return groups.find((group) => {
+        const groupTokens = `${group.id} ${group.label}`
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter((token) => token.length >= 3 && !USAGE_GROUP_GENERIC_TOKENS.has(token));
+        return groupTokens.some((token) => modelTokens.has(token) || bare.startsWith(token));
+    });
+}
+
+function bucketWarning(
+    bucket:
+        | {
+              readonly week?: ComposerModelUsageWindow;
+              readonly session?: ComposerModelUsageWindow;
+              readonly limit?: ComposerModelAccountLimit;
+          }
+        | undefined,
+    groupLabel?: string,
+) {
+    const prefix = groupLabel ? `${groupLabel} · ` : "";
     // A spent account whose reset passed unread is not counted on: its window
     // warns with the empty ring of a number not known, never as having room.
-    const limit = usage?.limit;
+    const limit = bucket?.limit;
     if (limit?.state === "unconfirmed") {
-        const kind = usage?.week?.lapsed ? "week" : usage?.session?.lapsed ? "session" : undefined;
-        const window = kind === undefined ? undefined : usage?.[kind];
+        const kind = bucket?.week?.lapsed
+            ? "week"
+            : bucket?.session?.lapsed
+              ? "session"
+              : undefined;
+        const window = kind === undefined ? undefined : bucket?.[kind];
         if (kind !== undefined && window !== undefined)
             return {
                 kind,
                 window,
                 left: undefined,
                 tone: "ample" as const,
-                label: `${USAGE_WINDOW_NAMES[kind]} limit reset ${limit.reset} · not confirmed yet`,
+                label: `${prefix}${USAGE_WINDOW_NAMES[kind]} limit reset ${limit.reset} · not confirmed yet`,
             };
     }
     const candidates = (["week", "session"] as const).flatMap((kind) => {
-        const window = usage?.[kind];
+        const window = bucket?.[kind];
         // A lapsed window's number is from before it started over, so it warns of nothing.
         if (window === undefined || window.lapsed) return [];
         const left = usageLeft(window);
@@ -548,7 +603,7 @@ function usageWarning(usage: ComposerModelAccountUsage | undefined) {
     });
     const warning = candidates[0];
     if (warning === undefined) return undefined;
-    const name = `${USAGE_WINDOW_NAMES[warning.kind]} limit`;
+    const name = `${prefix}${USAGE_WINDOW_NAMES[warning.kind]} limit`;
     const resets = warning.window.resets ? ` · ${warning.window.resets}` : "";
     return {
         ...warning,
@@ -557,6 +612,41 @@ function usageWarning(usage: ComposerModelAccountUsage | undefined) {
                 ? `${name} reached${resets}`
                 : `${name} · ${String(warning.left)}% left${resets}`,
     };
+}
+
+/**
+ * The one window an account warns about, on the closed pill and on its
+ * service's header alike: the week when it is low, otherwise the session, and
+ * none while both have room. A window holding a spent account back is critical
+ * whatever its number says. When `modelId` maps to a specific model-family
+ * bucket on a multi-group account, only that bucket is checked.
+ */
+function usageWarning(usage: ComposerModelAccountUsage | undefined, modelId?: string) {
+    if (usage?.groups && usage.groups.length > 1) {
+        const matched = composerModelUsageGroupForModel(usage.groups, modelId);
+        if (matched !== undefined)
+            return bucketWarning(
+                {
+                    week: matched.week,
+                    session: matched.session,
+                    limit: matched.limit ?? usage.limit,
+                },
+                matched.label,
+            );
+        const warnings = usage.groups.flatMap((group) => {
+            const found = bucketWarning(
+                {
+                    week: group.week,
+                    session: group.session,
+                    limit: group.limit ?? usage.limit,
+                },
+                group.label,
+            );
+            return found === undefined ? [] : [found];
+        });
+        return warnings.find((entry) => entry.tone === "critical") ?? warnings[0];
+    }
+    return bucketWarning(usage);
 }
 
 /**
@@ -602,7 +692,11 @@ function UsageGauge(props: {
  * left cannot be used. The model picker's account list and the failure card's
  * switch list draw it alike.
  */
-export function ComposerModelAccountGauge(props: { usage: ComposerModelAccountUsage | undefined }) {
+export function ComposerModelAccountGauge(props: {
+    usage: ComposerModelAccountUsage | undefined;
+    /** Optional model hint so a multi-bucket account shows the bucket serving that model. */
+    modelId?: string;
+}) {
     const usage = props.usage;
     if (usage?.signedOut)
         return (
@@ -622,22 +716,27 @@ export function ComposerModelAccountGauge(props: { usage: ComposerModelAccountUs
                 Paused
             </span>
         );
-    const window = usage?.week ?? usage?.session;
+    const group = composerModelUsageGroupForModel(usage?.groups, props.modelId);
+    const week = group ? group.week : usage?.week;
+    const session = group ? group.session : usage?.session;
+    const limit = group ? (group.limit ?? usage?.limit) : usage?.limit;
+    const window = week ?? session;
     if (usage === undefined || window === undefined) return null;
     // A spent account whose reset has passed is not counted on until a reading says so.
-    const unconfirmed = usage.limit?.state === "unconfirmed";
+    const unconfirmed = limit?.state === "unconfirmed";
+    const prefix = group ? `${group.label} · ` : "";
     return (
         <UsageGauge
-            blocked={usage.limit?.state === "blocked"}
+            blocked={limit?.state === "blocked"}
             title={
                 unconfirmed
-                    ? "Limit reset, not confirmed yet"
+                    ? `${prefix}Limit reset, not confirmed yet`
                     : window.lapsed
-                      ? `${window.label}: started over, not read since`
-                      : `${window.label}: ${String(usageLeft(window))}% left`
+                      ? `${prefix}${window.label}: started over, not read since`
+                      : `${prefix}${window.label}: ${String(usageLeft(window))}% left`
             }
             // The week goes unsaid, as it nearly always is; a session alone is named.
-            unit={usage.week ? "%" : "% session"}
+            unit={week ? "%" : "% session"}
             unknown={unconfirmed}
             window={window}
         />
@@ -647,11 +746,13 @@ export function ComposerModelAccountGauge(props: { usage: ComposerModelAccountUs
 /*
  * The usage details' box, as `composer-model-control.css` lays it out: 6px
  * above and below, 4px between its lines, a leading week 20px tall and every
- * other line 16px, the freshness caption's own lines 2px apart. Every line is
- * one line: the windows and the caption truncate rather than wrap.
+ * other line 16px, multi-bucket groups 8px apart, and the freshness caption's
+ * own lines 2px apart. Every line is one line: the windows and the caption
+ * truncate rather than wrap.
  */
 const USAGE_DETAILS_PADDING = 12;
 const USAGE_DETAILS_GAP = 4;
+const USAGE_GROUPS_GAP = 8;
 const USAGE_LINE_PRIMARY = 20;
 const USAGE_LINE = 16;
 const USAGE_FRESHNESS_GAP = 2;
@@ -666,13 +767,25 @@ function usageDetailsHeight(
     windowsUniform: boolean,
 ): number {
     const lines: number[] = [];
-    if (usage?.week) lines.push(windowsUniform ? USAGE_LINE : USAGE_LINE_PRIMARY);
-    if (usage?.session) lines.push(USAGE_LINE);
-    if (!usage?.week && !usage?.session) lines.push(USAGE_LINE);
+    if (usage?.groups && usage.groups.length > 1) {
+        const groupHeights = usage.groups.map((group) => {
+            const windowLines = Math.max(1, (group.week ? 1 : 0) + (group.session ? 1 : 0));
+            const groupLines = 1 + windowLines;
+            return groupLines * USAGE_LINE + (groupLines - 1) * USAGE_DETAILS_GAP;
+        });
+        lines.push(
+            groupHeights.reduce((sum, height) => sum + height, 0) +
+                (groupHeights.length - 1) * USAGE_GROUPS_GAP,
+        );
+    } else {
+        if (usage?.week) lines.push(windowsUniform ? USAGE_LINE : USAGE_LINE_PRIMARY);
+        if (usage?.session) lines.push(USAGE_LINE);
+        if (!usage?.week && !usage?.session) lines.push(USAGE_LINE);
+    }
     const freshness = usage && now !== undefined ? usageFreshnessLines(usage, now) : undefined;
     if (freshness) {
         const count =
-            (freshness.limit ? 1 : 0) +
+            freshness.limits.length +
             (freshness.updated ? 1 : 0) +
             (freshness.retry ? 1 : 0) +
             freshness.behind.length;
@@ -711,6 +824,7 @@ export function ComposerModelAccountUsageDetails(props: {
 }) {
     const usage = props.usage;
     const windowsUniform = props.windowsUniform === true;
+    const multiGroup = usage?.groups !== undefined && usage.groups.length > 1;
     const reserved = props.reserve
         ? Math.max(
               ...[usage, ...props.reserve].map((candidate) =>
@@ -734,17 +848,52 @@ export function ComposerModelAccountUsageDetails(props: {
                     {props.title}
                 </span>
             )}
-            {usage?.week ? (
-                <UsageLine primary={props.windowsUniform !== true} window={usage.week} />
-            ) : null}
-            {usage?.session ? <UsageLine window={usage.session} /> : null}
-            {usage?.week || usage?.session ? null : (
-                <span
-                    className="happy-composer-model-control__usage-unknown"
-                    data-happy-desktop-ui="composer-model-control-usage-unknown"
+            {multiGroup ? (
+                <div
+                    className="happy-composer-model-control__usage-groups"
+                    data-happy-desktop-ui="composer-model-control-usage-groups"
                 >
-                    Usage unknown
-                </span>
+                    {usage.groups!.map((group) => (
+                        <div
+                            className="happy-composer-model-control__usage-group"
+                            data-group={group.id}
+                            data-happy-desktop-ui="composer-model-control-usage-group"
+                            key={group.id}
+                        >
+                            <span
+                                className="happy-composer-model-control__usage-group-label"
+                                data-happy-desktop-ui="composer-model-control-usage-group-label"
+                            >
+                                {group.label}
+                            </span>
+                            {group.week ? <UsageLine window={group.week} /> : null}
+                            {group.session ? <UsageLine window={group.session} /> : null}
+                            {group.week || group.session ? null : (
+                                <span
+                                    className="happy-composer-model-control__usage-unknown"
+                                    data-happy-desktop-ui="composer-model-control-usage-unknown"
+                                >
+                                    Usage unknown
+                                </span>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <>
+                    {usage?.week ? (
+                        <UsageLine primary={props.windowsUniform !== true} window={usage.week} />
+                    ) : null}
+                    {usage?.session ? <UsageLine window={usage.session} /> : null}
+                    {usage?.week || usage?.session ? null : (
+                        <span
+                            className="happy-composer-model-control__usage-unknown"
+                            data-happy-desktop-ui="composer-model-control-usage-unknown"
+                        >
+                            Usage unknown
+                        </span>
+                    )}
+                </>
             )}
             {usage && props.now !== undefined ? (
                 <UsageFreshness now={props.now} usage={usage} />
@@ -849,19 +998,51 @@ function usageAge(at: number, now: number) {
     return `at ${clockTime(at, now)}`;
 }
 
+type UsageLimitLine =
+    | { readonly kind: "signed-out" }
+    | { readonly kind: "paused" }
+    | {
+          readonly kind: "limit";
+          readonly key: string;
+          readonly state: ComposerModelAccountLimit["state"];
+          readonly text: string;
+      };
+
+type UsageBehindLine = {
+    readonly key: string;
+    readonly text: string;
+};
+
 /** The caption's lines, or `undefined` when it has nothing to say. */
 function usageFreshnessLines(usage: ComposerModelAccountUsage, now: number) {
-    const windows = [usage.week, usage.session].filter(
-        (window): window is ComposerModelUsageWindow => window !== undefined,
-    );
+    const multiGroup = (usage.groups?.length ?? 0) > 1;
+    const measuredWindows = multiGroup
+        ? (usage.groups ?? []).flatMap((group) =>
+              [group.week, group.session]
+                  .filter((window): window is ComposerModelUsageWindow => window !== undefined)
+                  .map((window) => ({
+                      key: `${group.id}:${window.label}`,
+                      label: `${group.label} ${window.label.toLowerCase()}`,
+                      window,
+                  })),
+          )
+        : [usage.week, usage.session]
+              .filter((window): window is ComposerModelUsageWindow => window !== undefined)
+              .map((window) => ({ key: window.label, label: window.label, window }));
     const newest = Math.max(
         usage.updatedAt ?? 0,
-        ...windows.map((window) => window.capturedAt ?? 0),
+        ...measuredWindows.map((entry) => entry.window.capturedAt ?? 0),
     );
-    const behind = windows.filter(
-        (window) =>
-            window.capturedAt !== undefined && newest - window.capturedAt > USAGE_WINDOW_STALE_MS,
-    );
+    const behind: readonly UsageBehindLine[] = measuredWindows
+        .filter(
+            (entry) =>
+                entry.window.capturedAt !== undefined &&
+                newest - entry.window.capturedAt > USAGE_WINDOW_STALE_MS,
+        )
+        .map((entry) => ({
+            key: entry.key,
+            text: `${entry.label} as of ${clockTime(entry.window.capturedAt ?? 0, now)}`,
+        }));
     const updated = usage.refreshing
         ? "Updating…"
         : usage.refreshError !== undefined
@@ -875,26 +1056,53 @@ function usageFreshnessLines(usage: ComposerModelAccountUsage, now: number) {
         !usage.refreshing && usage.retryAt !== undefined && usage.retryAt > now
             ? `Next check ${clockTime(usage.retryAt, now)}`
             : undefined;
-    if (
-        updated === undefined &&
-        retry === undefined &&
-        behind.length === 0 &&
-        usage.limit === undefined &&
-        usage.signedOut !== true &&
-        usage.paused !== true
-    )
-        return undefined;
     /* A signed-out or paused account says so on the line a spent one names its reset. */
+    const limits: readonly UsageLimitLine[] = usage.signedOut
+        ? [{ kind: "signed-out" }]
+        : usage.paused
+          ? [{ kind: "paused" }]
+          : usage.limit
+            ? [
+                  {
+                      kind: "limit",
+                      key: "account",
+                      state: usage.limit.state,
+                      text: limitText(usage.limit),
+                  },
+              ]
+            : multiGroup
+              ? (usage.groups ?? []).flatMap((group) =>
+                    group.limit
+                        ? [
+                              {
+                                  kind: "limit" as const,
+                                  key: group.id,
+                                  state: group.limit.state,
+                                  text: limitText(group.limit, group.label),
+                              },
+                          ]
+                        : [],
+                )
+              : [];
+    if (updated === undefined && retry === undefined && behind.length === 0 && limits.length === 0)
+        return undefined;
     return {
         behind,
-        limit: usage.limit !== undefined || usage.signedOut === true || usage.paused === true,
+        limits,
         updated,
         retry,
     };
 }
 
 /** The line a spent account leads its caption with: when it lifts, or that it lifted unconfirmed. */
-function limitText(limit: ComposerModelAccountLimit) {
+function limitText(limit: ComposerModelAccountLimit, groupLabel?: string) {
+    if (groupLabel !== undefined) {
+        if (limit.state === "unconfirmed")
+            return `${groupLabel} reset ${limit.reset} · not confirmed yet`;
+        return limit.resets
+            ? `${groupLabel} limit resets ${limit.resets}`
+            : `${groupLabel} limit reached`;
+    }
     if (limit.state === "unconfirmed") return `Reset ${limit.reset} · not confirmed yet`;
     return limit.resets ? `Limit resets ${limit.resets}` : "Limit reached";
 }
@@ -912,36 +1120,41 @@ function UsageFreshness(props: { usage: ComposerModelAccountUsage; now: number }
     const { usage, now } = props;
     const lines = usageFreshnessLines(usage, now);
     if (lines === undefined) return null;
-    const { behind, updated, retry } = lines;
+    const { behind, limits, updated, retry } = lines;
     return (
         <div
             className="happy-composer-model-control__usage-freshness"
             data-happy-desktop-ui="composer-model-control-usage-freshness"
         >
-            {usage.signedOut ? (
-                <span
-                    className="happy-composer-model-control__usage-limit"
-                    data-happy-desktop-ui="composer-model-control-usage-signed-out"
-                >
-                    Signed out
-                </span>
-            ) : usage.paused ? (
-                <span
-                    className="happy-composer-model-control__usage-limit"
-                    data-happy-desktop-ui="composer-model-control-usage-paused"
-                    data-state="paused"
-                >
-                    Paused
-                </span>
-            ) : usage.limit ? (
-                <span
-                    className="happy-composer-model-control__usage-limit"
-                    data-happy-desktop-ui="composer-model-control-usage-limit"
-                    data-state={usage.limit.state}
-                >
-                    {limitText(usage.limit)}
-                </span>
-            ) : null}
+            {limits.map((line) =>
+                line.kind === "signed-out" ? (
+                    <span
+                        className="happy-composer-model-control__usage-limit"
+                        data-happy-desktop-ui="composer-model-control-usage-signed-out"
+                        key="signed-out"
+                    >
+                        Signed out
+                    </span>
+                ) : line.kind === "paused" ? (
+                    <span
+                        className="happy-composer-model-control__usage-limit"
+                        data-happy-desktop-ui="composer-model-control-usage-paused"
+                        data-state="paused"
+                        key="paused"
+                    >
+                        Paused
+                    </span>
+                ) : (
+                    <span
+                        className="happy-composer-model-control__usage-limit"
+                        data-happy-desktop-ui="composer-model-control-usage-limit"
+                        data-state={line.state}
+                        key={line.key}
+                    >
+                        {line.text}
+                    </span>
+                ),
+            )}
             {updated === undefined ? null : (
                 <span
                     className="happy-composer-model-control__usage-updated"
@@ -960,13 +1173,13 @@ function UsageFreshness(props: { usage: ComposerModelAccountUsage; now: number }
                     {retry}
                 </span>
             )}
-            {behind.map((window) => (
+            {behind.map((entry) => (
                 <span
                     className="happy-composer-model-control__usage-updated"
                     data-happy-desktop-ui="composer-model-control-usage-window-age"
-                    key={window.label}
+                    key={entry.key}
                 >
-                    {`${window.label} as of ${clockTime(window.capturedAt ?? 0, now)}`}
+                    {entry.text}
                 </span>
             ))}
         </div>
@@ -1275,7 +1488,10 @@ export function ComposerModelControl(props: ComposerModelControlProps) {
     const effortLabel = selectedRow?.model.efforts[effortCurrent]?.label;
     const warning = selection
         ? // A pinned account warns for itself, not for its pool's average.
-          usageWarning(liveUsage?.accounts.get(selection.member ?? selection.account))
+          usageWarning(
+              liveUsage?.accounts.get(selection.member ?? selection.account),
+              selection.model,
+          )
         : undefined;
     const effortCurrentId = selectedRow?.model.efforts[effortCurrent]?.id;
     /** Each quick pick the catalog still offers, checked when it is what is selected. */

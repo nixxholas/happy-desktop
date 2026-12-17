@@ -33,6 +33,7 @@ import type {
     ComposerModelService,
     ComposerModelServicePool,
     ComposerModelUsage,
+    ComposerModelUsageGroup,
     ComposerModelUsageWatch,
     ComposerModelUsageWindow,
 } from "./ComposerModelControl";
@@ -359,34 +360,37 @@ function usageWindow(
 }
 
 /**
- * The windows holding a spent account back: every one that is full, since the
- * account stays blocked until each has started over. An account the vendor
+ * The windows holding a spent bucket back: every one that is full, since the
+ * bucket stays blocked until each has started over. An account the vendor
  * blocked with no full window waits on its fullest one.
  */
-function blockingWindows(reading: HappyAgentProviderUsageReading) {
-    if (reading.exhausted !== true) return [];
-    const windows = [reading.fiveHour, reading.weekly, reading.monthly].filter(
+function bucketBlockingWindows(
+    windows: readonly (HappyAgentProviderUsageWindow | undefined)[],
+    exhausted: boolean,
+): readonly HappyAgentProviderUsageWindow[] {
+    if (!exhausted) return [];
+    const present = windows.filter(
         (window): window is HappyAgentProviderUsageWindow => window !== undefined,
     );
-    const full = windows.filter((window) => window.usedPercent >= 100);
+    const full = present.filter((window) => window.usedPercent >= 100);
     return full.length > 0
         ? full
-        : [...windows].sort((left, right) => right.usedPercent - left.usedPercent).slice(0, 1);
+        : [...present].sort((left, right) => right.usedPercent - left.usedPercent).slice(0, 1);
 }
 
 /**
- * Whether a spent account is still held back. It is blocked until the latest
+ * Whether a spent bucket is still held back. It is blocked until the latest
  * reset among the windows holding it, and stays blocked with no time when the
  * service gave none. Once that reset has passed, only a new reading can say
- * the account is usable again; until one arrives it is unconfirmed, never
+ * the bucket is usable again; until one arrives it is unconfirmed, never
  * usable by the clock alone.
  */
-function accountLimit(
-    reading: HappyAgentProviderUsageReading,
+function bucketLimit(
+    exhausted: boolean,
     blocking: readonly HappyAgentProviderUsageWindow[],
     now: number,
 ): ComposerModelAccountLimit | undefined {
-    if (reading.exhausted !== true) return undefined;
+    if (!exhausted) return undefined;
     const resets = blocking.flatMap((window) =>
         window.resetsAt === undefined ? [] : [window.resetsAt],
     );
@@ -395,6 +399,59 @@ function accountLimit(
     return resetsAt > now
         ? { state: "blocked", resets: localDayTime(resetsAt, now) }
         : { state: "unconfirmed", reset: localDayTime(resetsAt, now) };
+}
+
+function groupsProject(
+    reading: HappyAgentProviderUsageReading,
+    now: number,
+): readonly ComposerModelUsageGroup[] {
+    const rawGroups = reading.groups;
+    if (rawGroups === undefined || rawGroups.length <= 1) return [];
+    const creditsCover = reading.credits?.available === true;
+    return rawGroups.flatMap((group): ComposerModelUsageGroup[] => {
+        const windows = [group.fiveHour, group.weekly, group.monthly];
+        const groupExhausted =
+            reading.exhausted === true ||
+            (!creditsCover && windows.some((window) => (window?.usedPercent ?? 0) >= 100));
+        const blocking = bucketBlockingWindows(windows, groupExhausted);
+        const week = usageWindow("Week", group.weekly, blocking, now);
+        const session = usageWindow("Session", group.fiveHour, blocking, now);
+        if (week === undefined && session === undefined) return [];
+        const limit = bucketLimit(groupExhausted, blocking, now);
+        return [
+            {
+                id: group.id,
+                label: group.label,
+                ...(week === undefined ? {} : { week }),
+                ...(session === undefined ? {} : { session }),
+                ...(limit === undefined ? {} : { limit }),
+            },
+        ];
+    });
+}
+
+function accountLimit(
+    reading: HappyAgentProviderUsageReading,
+    topBlocking: readonly HappyAgentProviderUsageWindow[],
+    now: number,
+): ComposerModelAccountLimit | undefined {
+    if (reading.exhausted !== true) return undefined;
+    const rawGroups = reading.groups;
+    if (rawGroups === undefined || rawGroups.length <= 1) {
+        return bucketLimit(true, topBlocking, now);
+    }
+    const groupResets = rawGroups.flatMap((group) => {
+        const blocking = bucketBlockingWindows([group.fiveHour, group.weekly, group.monthly], true);
+        const resets = blocking.flatMap((window) =>
+            window.resetsAt === undefined ? [] : [window.resetsAt],
+        );
+        return resets.length === 0 ? [] : [Math.max(...resets)];
+    });
+    if (groupResets.length === 0) return { state: "blocked" };
+    const earliestLift = Math.min(...groupResets);
+    return earliestLift > now
+        ? { state: "blocked", resets: localDayTime(earliestLift, now) }
+        : { state: "unconfirmed", reset: localDayTime(earliestLift, now) };
 }
 
 /**
@@ -409,11 +466,19 @@ export function happyAgentComposerModelUsageProject(
     const usage = new Map<string, ComposerModelAccountUsage>();
     for (const entry of snapshot.providers) {
         const reading = entry.usage;
+        const primaryGroup = reading?.groups?.[0];
+        const rawFiveHour = reading?.fiveHour ?? primaryGroup?.fiveHour;
+        const rawWeekly = reading?.weekly ?? primaryGroup?.weekly;
+        const rawMonthly = reading?.monthly ?? primaryGroup?.monthly;
         const hasPlan =
             reading !== undefined &&
-            (reading.fiveHour !== undefined ||
-                reading.weekly !== undefined ||
-                reading.planName !== undefined);
+            (rawFiveHour !== undefined ||
+                rawWeekly !== undefined ||
+                reading.planName !== undefined ||
+                (reading.groups !== undefined &&
+                    reading.groups.some(
+                        (group) => group.fiveHour !== undefined || group.weekly !== undefined,
+                    )));
         // A daemon before protocol 29 says when its reading was taken, not
         // when the account was last read; that is the closest it can tell.
         const updatedAt = entry.refreshedAt ?? (hasPlan ? reading.capturedAt : undefined);
@@ -421,15 +486,35 @@ export function happyAgentComposerModelUsageProject(
         const refreshError = entry.refreshError ?? entry.error;
         const signedOut = entry.signIn === "signed_out";
         if (!hasPlan && !entry.refreshing && refreshError === undefined && !signedOut) continue;
-        const blocking = hasPlan ? blockingWindows(reading) : [];
-        const week = hasPlan ? usageWindow("Week", reading.weekly, blocking, now) : undefined;
-        const session = hasPlan
-            ? usageWindow("Session", reading.fiveHour, blocking, now)
-            : undefined;
-        const limit = hasPlan ? accountLimit(reading, blocking, now) : undefined;
+        const groups = hasPlan ? groupsProject(reading, now) : [];
+        const multiGroup = groups.length > 1;
+        const topBlocking = hasPlan
+            ? bucketBlockingWindows(
+                  [rawFiveHour, rawWeekly, rawMonthly],
+                  reading.exhausted === true,
+              )
+            : [];
+        const week = !hasPlan
+            ? undefined
+            : multiGroup
+              ? (groups[0]?.week ??
+                (reading.weekly
+                    ? usageWindow("Week", reading.weekly, topBlocking, now)
+                    : undefined))
+              : usageWindow("Week", rawWeekly, topBlocking, now);
+        const session = !hasPlan
+            ? undefined
+            : multiGroup
+              ? (groups[0]?.session ??
+                (reading.fiveHour
+                    ? usageWindow("Session", reading.fiveHour, topBlocking, now)
+                    : undefined))
+              : usageWindow("Session", rawFiveHour, topBlocking, now);
+        const limit = hasPlan ? accountLimit(reading, topBlocking, now) : undefined;
         usage.set(entry.providerId, {
             ...(week === undefined ? {} : { week }),
             ...(session === undefined ? {} : { session }),
+            ...(multiGroup ? { groups } : {}),
             ...(updatedAt === undefined ? {} : { updatedAt }),
             ...(entry.refreshing ? { refreshing: true } : {}),
             ...(refreshError === undefined ? {} : { refreshError }),

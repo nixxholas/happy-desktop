@@ -162,6 +162,34 @@ const usageAccounts: readonly HappyAgentUsageProviderRow[] = [
         },
     },
     {
+        providerId: "antigravity",
+        name: "Antigravity",
+        typeName: "Antigravity",
+        checkedAt: 1_700_000_000_000,
+        refreshedAt: 1_700_000_000_000,
+        usage: {
+            capturedAt: 1_700_000_000_000,
+            planName: "Google AI Pro",
+            exhausted: false,
+            fiveHour: { usedPercent: 18, resetsAt: 1_700_010_800_000 },
+            weekly: { usedPercent: 35, resetsAt: 1_700_345_600_000 },
+            groups: [
+                {
+                    id: "gemini_models",
+                    label: "Gemini Models",
+                    fiveHour: { usedPercent: 18, resetsAt: 1_700_010_800_000 },
+                    weekly: { usedPercent: 35, resetsAt: 1_700_345_600_000 },
+                },
+                {
+                    id: "claude_and_gpt_models",
+                    label: "Claude and GPT models",
+                    fiveHour: { usedPercent: 0 },
+                    weekly: { usedPercent: 0 },
+                },
+            ],
+        },
+    },
+    {
         providerId: "grok",
         name: "Current CLI",
         typeName: "Grok",

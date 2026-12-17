@@ -2888,7 +2888,7 @@ function providerRows(
 }
 
 /** The vendor mark a provider type wears, where it is one vendor's account. */
-const PROVIDER_MARKS: Readonly<Record<string, "openai" | "claude" | "grok">> = {
+const PROVIDER_MARKS: Readonly<Record<string, "openai" | "claude" | "grok" | "gemini">> = {
     codex: "openai",
     openai: "openai",
     claude: "claude",
@@ -2896,10 +2896,12 @@ const PROVIDER_MARKS: Readonly<Record<string, "openai" | "claude" | "grok">> = {
     claude_code: "claude",
     grok: "grok",
     xai: "grok",
+    antigravity: "gemini",
+    gemini: "gemini",
 };
 
 /** The service types whose accounts the list words by how their login is doing. */
-const ACCOUNT_TYPES: ReadonlySet<string> = new Set(["codex", "claude", "grok"]);
+const ACCOUNT_TYPES: ReadonlySet<string> = new Set(["codex", "claude", "grok", "antigravity"]);
 
 /**
  * A Codex, Claude, or Grok account's mark, plan, and how it has been doing,
@@ -3073,6 +3075,8 @@ const CLOUD_VENDOR_NAMES: Readonly<Record<string, string>> = {
     codex: "ChatGPT",
     "claude-code": "Claude",
     grok: "Grok",
+    antigravity: "Antigravity",
+    gemini: "Gemini",
     bedrock: "Amazon Bedrock",
 };
 

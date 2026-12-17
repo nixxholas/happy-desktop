@@ -1,6 +1,7 @@
 import type { ConversationEntry } from "happy-desktop-state";
 import {
     composerModelAccountModel,
+    composerModelUsageGroupForModel,
     type ComposerModelAccountUsage,
     type ComposerModelControlProps,
     type ComposerModelUsage,
@@ -86,11 +87,20 @@ export function conversationSwitchTargets(
     );
 }
 
+function targetBucket(target: ConversationSwitchTarget) {
+    const usage = target.usage;
+    const group = composerModelUsageGroupForModel(usage?.groups, target.modelId);
+    return group
+        ? { week: group.week, session: group.session, limit: group.limit ?? usage?.limit }
+        : usage;
+}
+
 /** Whether an account cannot be used until a window starts over. */
-function blocked(usage: ComposerModelAccountUsage | undefined): boolean {
+function blocked(target: ConversationSwitchTarget): boolean {
+    const bucket = targetBucket(target);
     return (
-        usage?.limit !== undefined ||
-        [usage?.week, usage?.session].some((window) => (window?.usedPercent ?? 0) >= 100)
+        bucket?.limit !== undefined ||
+        [bucket?.week, bucket?.session].some((window) => (window?.usedPercent ?? 0) >= 100)
     );
 }
 
@@ -105,9 +115,10 @@ export function conversationSwitchTargetPreferred(
     selectedService: string | undefined,
 ): ConversationSwitchTarget | undefined {
     const rank = (target: ConversationSwitchTarget): readonly number[] => {
-        const window = target.usage?.week ?? target.usage?.session;
+        const bucket = targetBucket(target);
+        const window = bucket?.week ?? bucket?.session;
         return [
-            blocked(target.usage) ? 1 : 0,
+            blocked(target) ? 1 : 0,
             target.service === selectedService ? 0 : 1,
             window === undefined ? 1 : 0,
             window?.usedPercent ?? 0,

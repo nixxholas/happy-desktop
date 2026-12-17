@@ -865,6 +865,33 @@
     padding: 6px 10px;
 }
 
+.happy-composer-model-control__usage-groups {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.happy-composer-model-control__usage-group {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.happy-composer-model-control__usage-group-label {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .happy-composer-model-control__usage-window {
     display: flex;
     align-items: center;

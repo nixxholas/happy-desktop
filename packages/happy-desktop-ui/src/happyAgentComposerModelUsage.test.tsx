@@ -13,6 +13,7 @@ import "./styles/icon.css";
 import "./styles/tooltip.css";
 import {
     ComposerModelControl,
+    composerModelUsageGroupForModel,
     type ComposerModelAccountLimit,
     type ComposerModelAccountUsage,
     type ComposerModelSelection,
@@ -20,6 +21,7 @@ import {
     type ComposerModelUsage,
     type ComposerModelUsageWatch,
 } from "./ComposerModelControl";
+import { conversationSwitchTargetPreferred } from "./conversationSwitchTargets";
 import {
     happyAgentComposerModelUsageProject,
     happyAgentComposerModelUsageWatch,
@@ -594,3 +596,180 @@ it("warns of at most one window, week first, on the pill and the header alike", 
         });
     }
 }, 60000);
+
+it("projects multi-group Antigravity buckets, handles omitted reset times, and keeps warnings model-aware", async () => {
+    const antigravityEntry: HappyAgentProviderUsageEntry = {
+        providerId: "antigravity",
+        refreshedAt: NOW - MINUTE,
+        usage: {
+            capturedAt: NOW - MINUTE,
+            planName: "Google AI Pro",
+            exhausted: false,
+            fiveHour: { usedPercent: 18, resetsAt: NOW + 70 * MINUTE },
+            weekly: { usedPercent: 35, resetsAt: NOW + 3 * 1_440 * MINUTE },
+            groups: [
+                {
+                    id: "gemini_models",
+                    label: "Gemini Models",
+                    fiveHour: { usedPercent: 18, resetsAt: NOW + 70 * MINUTE },
+                    weekly: { usedPercent: 35, resetsAt: NOW + 3 * 1_440 * MINUTE },
+                },
+                {
+                    id: "claude_and_gpt_models",
+                    label: "Claude and GPT models",
+                    fiveHour: {
+                        usedPercent: 100,
+                        resetsAt: new Date(2026, 9, 19, 15, 5).getTime(),
+                    },
+                    weekly: { usedPercent: 0 },
+                },
+            ],
+        },
+    };
+    const singleGroupEntry: HappyAgentProviderUsageEntry = {
+        providerId: "antigravity_solo",
+        refreshedAt: NOW - MINUTE,
+        usage: {
+            capturedAt: NOW - MINUTE,
+            exhausted: false,
+            groups: [
+                {
+                    id: "gemini_models",
+                    label: "Gemini Models",
+                    fiveHour: { usedPercent: 10 },
+                    weekly: { usedPercent: 25 },
+                },
+            ],
+        },
+    };
+
+    const projected = happyAgentComposerModelUsageProject(
+        snapshot([antigravityEntry, singleGroupEntry]),
+        NOW,
+    );
+    const agy = projected.get("antigravity")!;
+    // Whole account is NOT marked exhausted when only Claude/GPT bucket is full.
+    expect(agy.limit).toBeUndefined();
+    expect(agy.groups).toHaveLength(2);
+    expect(agy.groups?.[0]).toMatchObject({
+        id: "gemini_models",
+        label: "Gemini Models",
+        week: { label: "Week", usedPercent: 35 },
+        session: { label: "Session", usedPercent: 18 },
+    });
+    expect(agy.groups?.[0]?.limit).toBeUndefined();
+    // Untouched weekly window has no `resets`, while full 5-hour window blocks only this bucket.
+    expect(agy.groups?.[1]).toEqual({
+        id: "claude_and_gpt_models",
+        label: "Claude and GPT models",
+        week: { label: "Week", usedPercent: 0 },
+        session: { label: "Session", usedPercent: 100, resets: "resets 3:05 PM", blocking: true },
+        limit: { state: "blocked", resets: "3:05 PM" },
+    });
+
+    // Single-group reading keeps single-bucket projection (`groups` omitted).
+    expect(projected.get("antigravity_solo")?.groups).toBeUndefined();
+    expect(projected.get("antigravity_solo")?.week).toEqual({ label: "Week", usedPercent: 25 });
+
+    // Model-family matching maps Gemini vs Claude/GPT models to their respective buckets.
+    expect(composerModelUsageGroupForModel(agy.groups, "antigravity/gemini-4-carbon")?.id).toBe(
+        "gemini_models",
+    );
+    expect(composerModelUsageGroupForModel(agy.groups, "antigravity/claude-sonnet-4-5")?.id).toBe(
+        "claude_and_gpt_models",
+    );
+    expect(composerModelUsageGroupForModel(agy.groups, "antigravity/gpt-5")?.id).toBe(
+        "claude_and_gpt_models",
+    );
+
+    // Switch-target ranking treats Gemini on this account as usable, and Claude on it as blocked.
+    const preferred = conversationSwitchTargetPreferred(
+        [
+            {
+                service: "antigravity",
+                serviceLabel: "Antigravity",
+                providerId: "antigravity",
+                providerLabel: "antigravity",
+                modelId: "antigravity/claude-sonnet-4-5",
+                modelName: "Claude Sonnet 4.5",
+                usage: agy,
+            },
+            {
+                service: "antigravity",
+                serviceLabel: "Antigravity",
+                providerId: "antigravity_2",
+                providerLabel: "antigravity",
+                modelId: "antigravity/gemini-4-carbon",
+                modelName: "Gemini 4 Carbon",
+                usage: agy,
+            },
+        ],
+        "antigravity",
+    );
+    expect(preferred?.modelId).toBe("antigravity/gemini-4-carbon");
+
+    // Closed pill warns on `antigravity/claude-sonnet-4-5` and stays quiet on `antigravity/gemini-4-carbon`.
+    const agyServices: readonly ComposerModelService[] = [
+        {
+            id: "antigravity",
+            label: "Antigravity",
+            account: "antigravity",
+            accounts: [
+                {
+                    id: "antigravity",
+                    label: "antigravity",
+                    default: true,
+                    models: [
+                        {
+                            id: "antigravity/gemini-4-carbon",
+                            label: "Gemini 4 Carbon",
+                            efforts: [],
+                        },
+                        {
+                            id: "antigravity/claude-sonnet-4-5",
+                            label: "Claude Sonnet 4.5",
+                            efforts: [],
+                        },
+                    ],
+                },
+            ],
+        },
+    ];
+    const fake = watchCreate(new Map([["antigravity", agy]]));
+    let pickModel!: (model: string) => void;
+    function MultiGroupFixture() {
+        const [model, setModel] = useState("antigravity/gemini-4-carbon");
+        pickModel = setModel;
+        return (
+            <div className="happy-theme-light" style={{ display: "flex", padding: 20 }}>
+                <ComposerModelControl
+                    onSelect={(next) => setModel(next.model)}
+                    selection={{ service: "antigravity", account: "antigravity", model }}
+                    services={agyServices}
+                    usageWatch={fake.watch}
+                />
+            </div>
+        );
+    }
+    const view = createRenderer().render(() => <MultiGroupFixture />, { width: 520, height: 240 });
+    await view.ready();
+    expect(
+        view.container.querySelectorAll(
+            '[data-happy-desktop-ui="composer-model-control-trigger"] [data-happy-desktop-ui="usage-ring"]',
+        ),
+    ).toHaveLength(0);
+
+    pickModel("antigravity/claude-sonnet-4-5");
+    await vi.waitFor(() => {
+        const rings = view.container.querySelectorAll(
+            '[data-happy-desktop-ui="composer-model-control-trigger"] [data-happy-desktop-ui="usage-ring"]',
+        );
+        expect(rings).toHaveLength(1);
+        expect(rings[0]?.getAttribute("data-tone")).toBe("critical");
+        const triggerLabel =
+            view.container
+                .querySelector('[data-happy-desktop-ui="composer-model-control-trigger"]')
+                ?.getAttribute("aria-label") ?? "";
+        expect(triggerLabel).toContain("Claude and GPT models · Session limit reached");
+    });
+});

@@ -5,6 +5,7 @@ import {
     type HappyAgentProviderUsageSource,
     type HappyAgentProviderUsageSourceReading,
 } from "./happyAgentProviderUsageStore.js";
+import { happyAgentProviderServiceName, happyAgentServiceName } from "./happyAgentSupport.js";
 
 /* The store holds the latest reading and follows the source only while
  * something watches, and for a short while after, so a remounted watcher takes
@@ -164,4 +165,43 @@ it("passes a refresh on to the source without claiming anything itself", () => {
     store[Symbol.dispose]();
     store.usageRefresh(["claude"]);
     expect(fake.refresh).toHaveBeenCalledTimes(2);
+});
+
+it("labels Antigravity and Gemini provider services and retains grouped quota readings", () => {
+    expect(happyAgentServiceName("antigravity")).toBe("Antigravity");
+    expect(happyAgentServiceName("gemini")).toBe("Gemini");
+    expect(happyAgentProviderServiceName("antigravity", "Antigravity")).toBeUndefined();
+    expect(happyAgentProviderServiceName("antigravity", "work@example.com")).toBe("Antigravity");
+
+    const fake = sourceCreate();
+    const store = happyAgentProviderUsageStoreCreate({ source: fake.source });
+    const release = store.subscribe(() => undefined);
+    const antigravity: HappyAgentProviderUsageEntry = {
+        providerId: "antigravity",
+        refreshedAt: 3_000,
+        usage: {
+            capturedAt: 3_000,
+            planName: "Google AI Pro",
+            fiveHour: { usedPercent: 18, resetsAt: 21_000 },
+            weekly: { usedPercent: 35, resetsAt: 607_800 },
+            groups: [
+                {
+                    id: "gemini_models",
+                    label: "Gemini Models",
+                    fiveHour: { usedPercent: 18, resetsAt: 21_000 },
+                    weekly: { usedPercent: 35, resetsAt: 607_800 },
+                },
+                {
+                    id: "claude_and_gpt_models",
+                    label: "Claude and GPT models",
+                    fiveHour: { usedPercent: 0 },
+                    weekly: { usedPercent: 0 },
+                },
+            ],
+        },
+    };
+    fake.emit({ loading: false, loadedAt: 3_000, providers: [antigravity] });
+    expect(store.get().providers[0]?.usage?.groups).toHaveLength(2);
+    release();
+    store[Symbol.dispose]();
 });

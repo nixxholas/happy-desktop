@@ -107,12 +107,12 @@ export interface HappyAgentProviderRow {
     /** A Codex, Claude, or Grok account's credential, where the daemon can sign it in. */
     readonly signIn?: HappyAgentProviderSignInRow;
     /** The vendor's own mark, for a provider that is one vendor's account. */
-    readonly mark?: "openai" | "claude" | "grok";
+    readonly mark?: "openai" | "claude" | "grok" | "gemini";
     /** The plan the account is on, such as "Pro", when the vendor said. */
     readonly plan?: string;
     /**
-     * How a Codex, Claude, or Grok account has been doing. Absent for any other
-     * provider, which the list sums up by its models instead.
+     * How a Codex, Claude, Grok, or Antigravity account has been doing. Absent
+     * for any other provider, which the list sums up by its models instead.
      */
     readonly activity?: HappyAgentProviderAccountActivity;
 }
@@ -181,6 +181,7 @@ const MARK_TONES: Record<NonNullable<HappyAgentProviderRow["mark"]>, IconTilePro
     openai: "green",
     claude: "orange",
     grok: "gray",
+    gemini: "blue",
 };
 
 /**

@@ -6,6 +6,7 @@ import {
     type HappyAgentProviderModelTokenUsage,
     type HappyAgentProviderTokenCounts,
     type HappyAgentProviderUsageEntry,
+    type HappyAgentProviderUsageGroup,
     type HappyAgentProviderUsageReading,
     type HappyAgentProviderUsageSource,
     type HappyAgentProviderUsageWindow,
@@ -372,6 +373,7 @@ function accountUsageProject(
     const fiveHour = windowProject(usage.windows.fiveHour);
     const weekly = windowProject(usage.windows.weekly);
     const monthly = windowProject(usage.windows.monthly);
+    const groups = groupsProject((usage as { readonly groups?: unknown }).groups);
     return {
         capturedAt: usage.capturedAt,
         exhausted: usage.exhausted,
@@ -379,6 +381,7 @@ function accountUsageProject(
         ...(fiveHour === undefined ? {} : { fiveHour }),
         ...(weekly === undefined ? {} : { weekly }),
         ...(monthly === undefined ? {} : { monthly }),
+        ...(groups.length === 0 ? {} : { groups }),
         ...(usage.credits === null
             ? {}
             : {
@@ -397,17 +400,77 @@ function accountUsageProject(
     };
 }
 
+/**
+ * Multi-pool quota groups (such as Antigravity's separate Gemini and Claude/GPT
+ * buckets), read defensively until the published client package types `groups`.
+ */
+function groupsProject(value: unknown): readonly HappyAgentProviderUsageGroup[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item): HappyAgentProviderUsageGroup[] => {
+        if (typeof item !== "object" || item === null) return [];
+        const group = item as {
+            readonly id?: unknown;
+            readonly label?: unknown;
+            readonly windows?: unknown;
+        };
+        if (
+            typeof group.id !== "string" ||
+            group.id.length === 0 ||
+            typeof group.label !== "string" ||
+            group.label.length === 0 ||
+            typeof group.windows !== "object" ||
+            group.windows === null
+        )
+            return [];
+        const windows = group.windows as {
+            readonly fiveHour?: unknown;
+            readonly weekly?: unknown;
+            readonly monthly?: unknown;
+        };
+        const fiveHour = windowRead(windows.fiveHour);
+        const weekly = windowRead(windows.weekly);
+        const monthly = windowRead(windows.monthly);
+        if (fiveHour === undefined && weekly === undefined && monthly === undefined) return [];
+        return [
+            {
+                id: group.id,
+                label: group.label,
+                ...(fiveHour === undefined ? {} : { fiveHour }),
+                ...(weekly === undefined ? {} : { weekly }),
+                ...(monthly === undefined ? {} : { monthly }),
+            },
+        ];
+    });
+}
+
+function windowRead(value: unknown): HappyAgentProviderUsageWindow | undefined {
+    if (typeof value !== "object" || value === null) return undefined;
+    const raw = value as {
+        readonly usedPercent?: unknown;
+        readonly resetsAt?: unknown;
+        readonly startsAt?: unknown;
+        readonly durationMs?: unknown;
+        readonly capturedAt?: unknown;
+    };
+    const usedPercent = numberOrNull(raw.usedPercent);
+    if (usedPercent === null) return undefined;
+    const resetsAt = numberOrNull(raw.resetsAt);
+    const startsAt = numberOrNull(raw.startsAt);
+    const durationMs = numberOrNull(raw.durationMs);
+    const capturedAt = numberOrNull(raw.capturedAt);
+    return {
+        usedPercent,
+        ...(resetsAt === null ? {} : { resetsAt }),
+        ...(startsAt === null ? {} : { startsAt }),
+        ...(durationMs === null ? {} : { durationMs }),
+        ...(capturedAt === null ? {} : { capturedAt }),
+    };
+}
+
 function windowProject(
     window: happyAgentProtocol.ProviderAccountUsageWindow | null,
 ): HappyAgentProviderUsageWindow | undefined {
-    if (window === null) return undefined;
-    return {
-        usedPercent: window.usedPercent,
-        ...(window.resetsAt === null ? {} : { resetsAt: window.resetsAt }),
-        ...(window.startsAt === null ? {} : { startsAt: window.startsAt }),
-        ...(window.durationMs === null ? {} : { durationMs: window.durationMs }),
-        ...(window.capturedAt === undefined ? {} : { capturedAt: window.capturedAt }),
-    };
+    return windowRead(window);
 }
 
 function modelsProject(
