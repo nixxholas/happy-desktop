@@ -214,3 +214,134 @@ it("keeps the failure card's switch list the same height whichever account is po
     }
     expect(said.size).toBeGreaterThan(2);
 });
+
+it("reserves exact height and renders both buckets when hovering between single-bucket and multi-group Antigravity accounts", async () => {
+    const gemini: ComposerModelChoice = {
+        id: "antigravity/gemini-4-carbon",
+        label: "Gemini 4 Carbon",
+        efforts: [],
+    };
+    const services: readonly ComposerModelService[] = [
+        {
+            id: "antigravity",
+            label: "Antigravity",
+            account: "agy_primary",
+            accounts: [
+                { id: "agy_primary", label: "agy_primary", models: [gemini] },
+                { id: "agy_single", label: "agy_single", models: [gemini] },
+                { id: "agy_unknown", label: "agy_unknown", models: [gemini] },
+            ],
+        },
+    ];
+    const usage: ReadonlyMap<string, ComposerModelAccountUsage> = new Map([
+        [
+            "agy_primary",
+            {
+                week: { label: "Week", usedPercent: 35, resets: "resets Fri 3:00 PM" },
+                session: { label: "Session", usedPercent: 18, resets: "resets 6:00 PM" },
+                groups: [
+                    {
+                        id: "gemini_models",
+                        label: "Gemini Models",
+                        week: { label: "Week", usedPercent: 35, resets: "resets Fri 3:00 PM" },
+                        session: { label: "Session", usedPercent: 18, resets: "resets 6:00 PM" },
+                    },
+                    {
+                        id: "claude_and_gpt_models",
+                        label: "Claude and GPT models",
+                        week: { label: "Week", usedPercent: 0 },
+                        session: {
+                            label: "Session",
+                            usedPercent: 100,
+                            resets: "resets 5:30 PM",
+                            blocking: true,
+                        },
+                        limit: { state: "blocked", resets: "5:30 PM" },
+                    },
+                ],
+                updatedAt: NOW - 60_000,
+            },
+        ],
+        [
+            "agy_single",
+            {
+                week: { label: "Week", usedPercent: 20, resets: "resets Thu 8:00 PM" },
+                updatedAt: NOW,
+            },
+        ],
+    ]);
+    const held = { accounts: usage, now: NOW };
+    const watch: ComposerModelUsageWatch = {
+        get: () => held,
+        subscribe: () => () => undefined,
+        refresh: () => undefined,
+    };
+
+    const view = createRenderer().render(
+        () => (
+            <div
+                className="happy-theme-light"
+                style={{ display: "flex", justifyContent: "flex-end", width: 900, paddingTop: 480 }}
+            >
+                <ComposerModelControl
+                    onSelect={() => undefined}
+                    selection={{
+                        service: "antigravity",
+                        account: "agy_primary",
+                        model: "antigravity/gemini-4-carbon",
+                    }}
+                    services={services}
+                    usageWatch={watch}
+                />
+            </div>
+        ),
+        { width: 940, height: 640, padding: 20 },
+    );
+    await view.ready();
+    await userEvent.click(
+        view.$('[data-happy-desktop-ui="composer-model-control-trigger"]').element,
+    );
+    await userEvent.click(
+        view.$('[data-happy-desktop-ui="composer-model-control-model-setting"]').element,
+    );
+    await userEvent.click(
+        view.$('[data-happy-desktop-ui="composer-model-control-account-label"]').element,
+    );
+
+    const panel = view.$('[data-happy-desktop-ui="composer-model-control-accounts"]').element;
+    const details = panel.querySelector(
+        '[data-happy-desktop-ui="composer-model-control-usage-details"]',
+    )!;
+    const rows = [
+        ...panel.querySelectorAll<HTMLElement>(
+            '[data-happy-desktop-ui="composer-model-control-account"]',
+        ),
+    ];
+    expect(rows).toHaveLength(3);
+
+    // Multi-group details show both bucket headings, 100% left untouched row, and per-group limit line.
+    const groupLabels = [
+        ...details.querySelectorAll(
+            '[data-happy-desktop-ui="composer-model-control-usage-group-label"]',
+        ),
+    ].map((el) => el.textContent);
+    expect(groupLabels).toEqual(["Gemini Models", "Claude and GPT models"]);
+    expect(details.textContent).toContain("100% left");
+    expect(details.textContent).toContain("Claude and GPT models limit resets 5:30 PM");
+
+    const panelAt = box(panel);
+    const detailsAt = box(details);
+    for (const row of [...rows, ...[...rows].reverse()]) {
+        await userEvent.hover(row);
+        expect(box(panel)).toEqual(panelAt);
+        expect(box(details)).toEqual(detailsAt);
+    }
+
+    // Reserved minHeight equals the tallest (multi-group) account's exact rendered content height.
+    await userEvent.hover(rows[0]!);
+    const children = [...details.children].map((child) => child.getBoundingClientRect().height);
+    expect(details.getBoundingClientRect().height).toBeCloseTo(
+        12 + children.reduce((sum, line) => sum + line, 0) + 4 * (children.length - 1),
+        3,
+    );
+});

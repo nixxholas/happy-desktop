@@ -125,3 +125,38 @@ it("leaves a Happy Agent's accounts switched off unlisted, keeping the sheet of 
     expect(listed(view.container)).toEqual([]);
     expect(switchOf("codex enabled")?.getAttribute("aria-checked")).toBe("false");
 });
+
+it("draws an Antigravity account with the blue Gemini mark, plan name, and login status line", async () => {
+    const view = createRenderer();
+    view.render(
+        () => (
+            <Accounts
+                hideDisabled={false}
+                initial={[
+                    {
+                        ...account("antigravity", true),
+                        name: "Antigravity",
+                        typeName: "Antigravity",
+                        mark: "gemini",
+                        plan: "Google AI Pro",
+                        activity: {
+                            signIn: "signed_in",
+                            lastUsedAt: NOW - 180_000,
+                        },
+                    },
+                ]}
+            />
+        ),
+        { width: 720, height: 320, padding: 8 },
+    );
+    await view.ready();
+
+    expect(listed(view.container)).toEqual(["Antigravity · Antigravity · Google AI Pro"]);
+    const tile = view.container.querySelector('[data-happy-desktop-ui="icon-tile"]');
+    expect(tile?.getAttribute("data-tone")).toBe("blue");
+    expect(tile?.querySelector('[data-mark="gemini"]')).not.toBeNull();
+    expect(
+        view.container.querySelector('[data-happy-desktop-ui="happy-agent-provider-meta"]')
+            ?.textContent,
+    ).toBe("Used 3m ago");
+});

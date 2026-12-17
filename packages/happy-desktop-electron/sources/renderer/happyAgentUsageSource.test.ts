@@ -559,3 +559,133 @@ it("rejects a re-check the daemon refused, so the picker can say so", async () =
     daemon.usageRefreshSupportedSet(false);
     await expect(h.source.recheck()).rejects.toThrow();
 });
+
+it("projects multi-bucket Antigravity groups and omits null reset timestamps across reads and SSE updates", async () => {
+    const daemon = fakeHappyAgentDaemonCreate();
+    const antigravityUsage = (geminiSessionUsed: number, claudeWeeklyUsed: number) =>
+        ({
+            providerId: "antigravity",
+            vendor: "antigravity",
+            capturedAt: 1_700_000_000_000,
+            planName: "Google AI Pro",
+            exhausted: false,
+            windows: {
+                fiveHour: {
+                    usedPercent: geminiSessionUsed,
+                    resetsAt: 1_700_018_000_000,
+                    startsAt: 1_700_000_000_000,
+                    durationMs: 18_000_000,
+                    capturedAt: 1_700_000_000_000,
+                },
+                weekly: {
+                    usedPercent: 35,
+                    resetsAt: 1_700_400_000_000,
+                    startsAt: null,
+                    durationMs: 604_800_000,
+                    capturedAt: 1_700_000_000_000,
+                },
+                monthly: null,
+            },
+            groups: [
+                {
+                    id: "gemini_models",
+                    label: "Gemini Models",
+                    windows: {
+                        fiveHour: {
+                            usedPercent: geminiSessionUsed,
+                            resetsAt: 1_700_018_000_000,
+                            startsAt: 1_700_000_000_000,
+                            durationMs: 18_000_000,
+                            capturedAt: 1_700_000_000_000,
+                        },
+                        weekly: {
+                            usedPercent: 35,
+                            resetsAt: 1_700_400_000_000,
+                            startsAt: null,
+                            durationMs: 604_800_000,
+                            capturedAt: 1_700_000_000_000,
+                        },
+                        monthly: null,
+                    },
+                },
+                {
+                    id: "claude_and_gpt_models",
+                    label: "Claude and GPT models",
+                    windows: {
+                        fiveHour: {
+                            usedPercent: 0,
+                            resetsAt: null,
+                            startsAt: null,
+                            durationMs: 18_000_000,
+                        },
+                        weekly: {
+                            usedPercent: claudeWeeklyUsed,
+                            resetsAt: null,
+                            startsAt: null,
+                            durationMs: 604_800_000,
+                        },
+                        monthly: null,
+                    },
+                },
+            ],
+            credits: null,
+        }) as unknown as happyAgentProtocol.ProviderAccountUsage;
+
+    usageSet(daemon, [
+        entry({
+            providerId: "antigravity",
+            type: "antigravity",
+            usage: antigravityUsage(18, 0),
+            refreshedAt: 1_700_000_000_000,
+        }),
+    ]);
+    const h = harness(daemon);
+    const antigravity = () =>
+        h.seen.at(-1)?.providers.find((provider) => provider.providerId === "antigravity");
+
+    await vi.waitFor(() => expect(antigravity()?.usage?.groups).toHaveLength(2));
+    expect(antigravity()?.usage?.planName).toBe("Google AI Pro");
+    expect(antigravity()?.usage?.groups).toEqual([
+        {
+            id: "gemini_models",
+            label: "Gemini Models",
+            fiveHour: {
+                usedPercent: 18,
+                resetsAt: 1_700_018_000_000,
+                startsAt: 1_700_000_000_000,
+                durationMs: 18_000_000,
+                capturedAt: 1_700_000_000_000,
+            },
+            weekly: {
+                usedPercent: 35,
+                resetsAt: 1_700_400_000_000,
+                durationMs: 604_800_000,
+                capturedAt: 1_700_000_000_000,
+            },
+        },
+        {
+            id: "claude_and_gpt_models",
+            label: "Claude and GPT models",
+            fiveHour: {
+                usedPercent: 0,
+                durationMs: 18_000_000,
+            },
+            weekly: {
+                usedPercent: 0,
+                durationMs: 604_800_000,
+            },
+        },
+    ]);
+
+    daemon.eventEmit(
+        "provider.usage.updated",
+        change({
+            providerId: "antigravity",
+            usage: antigravityUsage(44, 12),
+            refreshedAt: 1_700_000_060_000,
+        }),
+    );
+    await vi.waitFor(() => expect(antigravity()?.usage?.groups?.[1]?.weekly?.usedPercent).toBe(12));
+    expect(antigravity()?.usage?.groups?.[0]?.fiveHour?.usedPercent).toBe(44);
+    expect("resetsAt" in (antigravity()?.usage?.groups?.[1]?.fiveHour ?? {})).toBe(false);
+});

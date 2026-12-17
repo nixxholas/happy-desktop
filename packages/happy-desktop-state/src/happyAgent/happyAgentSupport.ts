@@ -156,11 +156,13 @@ export function happyAgentPermissionModeRead(value: unknown): HappyAgentPermissi
 /** Display names for the provider types the daemon configures. */
 const SERVICE_NAMES: Readonly<Record<string, string>> = {
     anthropic: "Anthropic",
+    antigravity: "Antigravity",
     bedrock: "Amazon Bedrock",
     claude: "Claude",
     "claude-code": "Claude Code",
     claude_code: "Claude Code",
     codex: "Codex",
+    gemini: "Gemini",
     grok: "Grok",
     openai: "OpenAI",
     openai_compatible: "OpenAI-compatible",

@@ -28,6 +28,20 @@ export interface HappyAgentProviderUsageCredits {
     readonly usedPercent?: number;
 }
 
+/**
+ * One model-family quota bucket a multi-pool subscription reports, such as
+ * Antigravity's separate Gemini Models and Claude and GPT models allowances.
+ */
+export interface HappyAgentProviderUsageGroup {
+    /** Stable bucket slug, such as `gemini_models` or `claude_and_gpt_models`. */
+    readonly id: string;
+    /** Display name of the model bucket, such as `Gemini Models`. */
+    readonly label: string;
+    readonly fiveHour?: HappyAgentProviderUsageWindow;
+    readonly weekly?: HappyAgentProviderUsageWindow;
+    readonly monthly?: HappyAgentProviderUsageWindow;
+}
+
 /** One provider reading, carrying plan quota or absolute token usage when reported. */
 export interface HappyAgentProviderUsageReading {
     /** When the daemon took this reading, in milliseconds. */
@@ -38,6 +52,11 @@ export interface HappyAgentProviderUsageReading {
     readonly fiveHour?: HappyAgentProviderUsageWindow;
     readonly weekly?: HappyAgentProviderUsageWindow;
     readonly monthly?: HappyAgentProviderUsageWindow;
+    /**
+     * Per-model-family quota buckets when one subscription meters distinct
+     * model pools separately, in display order.
+     */
+    readonly groups?: readonly HappyAgentProviderUsageGroup[];
     readonly credits?: HappyAgentProviderUsageCredits;
     /**
      * Absolute token counts reported by Happy Agent. These stay separated by

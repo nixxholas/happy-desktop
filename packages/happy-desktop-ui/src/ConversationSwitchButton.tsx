@@ -268,6 +268,7 @@ export function ConversationSwitchButton(props: ConversationSwitchButtonProps) {
                                                             {selected ? <Check /> : null}
                                                         </span>
                                                         <ComposerModelAccountGauge
+                                                            modelId={target.modelId}
                                                             usage={target.usage}
                                                         />
                                                     </button>

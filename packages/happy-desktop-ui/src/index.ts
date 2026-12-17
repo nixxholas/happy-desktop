@@ -222,6 +222,7 @@ export {
 } from "./ComposerAttachmentPreviews";
 export {
     ComposerModelControl,
+    composerModelUsageGroupForModel,
     type ComposerModelAccount,
     type ComposerModelAccountUsage,
     type ComposerModelPoolMember,
@@ -233,6 +234,7 @@ export {
     type ComposerModelService,
     type ComposerModelServicePool,
     type ComposerModelUsage,
+    type ComposerModelUsageGroup,
     type ComposerModelUsageWatch,
     type ComposerModelUsageWindow,
 } from "./ComposerModelControl";
